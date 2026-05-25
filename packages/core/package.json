@@ -12,9 +12,13 @@
   },
   "scripts": {
     "build": "tsc",
+    "copy-assets": "node scripts/copy-assets.mjs",
     "test": "vitest run --passWithNoTests"
   },
   "devDependencies": {
     "@types/node": "^22.0.0"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.8.0"
   }
 }

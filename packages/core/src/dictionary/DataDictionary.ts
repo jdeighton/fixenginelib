@@ -1,0 +1,47 @@
+import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
+import { parseDictionaryXml } from './parseXml.js';
+import type { ParsedDictionary } from './parseXml.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+export class DataDictionary {
+  private readonly _data: ParsedDictionary;
+
+  private constructor(data: ParsedDictionary) {
+    this._data = data;
+  }
+
+  getFieldName(tag: number): string | undefined {
+    return this._data.byTag.get(tag)?.name;
+  }
+
+  getFieldType(tag: number): string | undefined {
+    return this._data.byTag.get(tag)?.type;
+  }
+
+  getEnumDescription(tag: number, value: string): string | undefined {
+    return this._data.byTag.get(tag)?.enums.get(value);
+  }
+
+  getMessageName(msgType: string): string | undefined {
+    return this._data.messages.get(msgType)?.name;
+  }
+
+  getRequiredFields(msgType: string): number[] {
+    return this._data.messages.get(msgType)?.requiredTags ?? [];
+  }
+
+  static forVersion(version: 'FIX.4.2' | 'FIX.4.4'): DataDictionary {
+    const filename = version === 'FIX.4.2' ? 'FIX42.xml' : 'FIX44.xml';
+    const xml = readFileSync(join(__dirname, 'specs', filename), 'utf8');
+    return new DataDictionary(parseDictionaryXml(xml));
+  }
+
+  static async fromFile(path: string): Promise<DataDictionary> {
+    const xml = await readFile(path, 'utf8');
+    return new DataDictionary(parseDictionaryXml(xml));
+  }
+}
