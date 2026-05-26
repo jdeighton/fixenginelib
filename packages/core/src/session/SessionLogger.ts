@@ -18,6 +18,9 @@ export class SessionLogger {
     mkdirSync(logDir, { recursive: true });
   }
 
+  getLogDir(): string { return this.logDir; }
+  getSessionId(): string { return this.sessionId; }
+
   log(direction: 'IN' | 'OUT', raw: string, timestamp: Date = new Date()): void {
     const date = yyyymmdd(timestamp);
     if (date !== this.currentDate) {

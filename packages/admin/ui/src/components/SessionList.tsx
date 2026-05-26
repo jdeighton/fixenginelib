@@ -31,7 +31,12 @@ async function apiPost(path: string, body?: unknown) {
   return res.json() as Promise<unknown>;
 }
 
-export default function SessionList() {
+interface SessionListProps {
+  onSelect?: (id: string) => void;
+  selectedId?: string | null;
+}
+
+export default function SessionList({ onSelect, selectedId }: SessionListProps = {}) {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [seqDialog, setSeqDialog] = useState<{ sessionId: string; out: string; in: string } | null>(null);
@@ -87,7 +92,8 @@ export default function SessionList() {
         </thead>
         <tbody>
           {sessions.map((s) => (
-            <tr key={s.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+            <tr key={s.id} style={{ borderBottom: '1px solid #e5e7eb', background: selectedId === s.id ? '#eff6ff' : undefined }}
+              onClick={() => onSelect?.(s.id)} role="button" aria-pressed={selectedId === s.id}>
               <td style={td}>{s.id}</td>
               <td style={td}>{s.config.mode}</td>
               <td style={td}>{s.config.host ?? ''}:{s.config.port}</td>

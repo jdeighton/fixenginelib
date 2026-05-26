@@ -34,7 +34,7 @@ export class Session extends EventEmitter {
   private status: SessionStatus = 'disconnected';
   private socket: Socket | null = null;
   private parser = new FIXStreamParser();
-  private logger: SessionLogger;
+  readonly logger: SessionLogger;
   private dict: DataDictionary;
   private store: SessionStore;
 
@@ -49,6 +49,8 @@ export class Session extends EventEmitter {
 
   /** Called by Engine to deliver Application Messages to the host queue. */
   onApplicationMessage?: (msg: Message) => void;
+  /** Called on every inbound or outbound raw FIX message (for live tailing). */
+  onRawFIXMessage?: (direction: 'IN' | 'OUT', raw: string, timestamp: Date) => void;
 
   constructor(config: SessionConfig) {
     super();
@@ -195,6 +197,7 @@ export class Session extends EventEmitter {
   private onRawMessage(raw: string): void {
     const now = new Date();
     this.logger.log('IN', raw, now);
+    this.onRawFIXMessage?.('IN', raw, now);
 
     let msg: Message;
     try {
@@ -325,7 +328,9 @@ export class Session extends EventEmitter {
     ]);
 
     const raw = serialize(this.config.beginString, sessionFields);
-    this.logger.log('OUT', raw);
+    const now = new Date();
+    this.logger.log('OUT', raw, now);
+    this.onRawFIXMessage?.('OUT', raw, now);
     this.socket?.write(raw);
     void this.store.save({ outSeqNum: this.outSeqNum, inSeqNum: this.inSeqNum });
   }

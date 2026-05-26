@@ -107,6 +107,25 @@ describe('AdminPortal session controls', () => {
     expect(body).toMatchObject({ outSeqNum: 10, inSeqNum: 5 });
   });
 
+  it('GET /api/sessions/:id/messages returns paginated log entries', async () => {
+    engine.addSession({
+      mode: 'client',
+      host: '127.0.0.1',
+      port: 9999,
+      senderCompId: 'SENDER',
+      targetCompId: 'TARGET',
+      beginString: 'FIX.4.2',
+      heartbeatIntervalSecs: 30,
+    });
+
+    const { status, body } = await get('/api/sessions/SENDER-TARGET-FIX.4.2/messages');
+    expect(status).toBe(200);
+    const resp = body as { total: number; page: number; limit: number; items: unknown[] };
+    expect(resp.total).toBeGreaterThanOrEqual(0);
+    expect(resp.page).toBe(1);
+    expect(Array.isArray(resp.items)).toBe(true);
+  });
+
   it('POST /api/sessions/:id/seq returns 409 when session is not disconnected', async () => {
     // Create a mock session that reports active status
     // We cannot easily put the session in active state without a real server,
