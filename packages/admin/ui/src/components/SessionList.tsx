@@ -3,6 +3,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 interface SessionInfo {
   id: string;
   status: string;
+  outSeqNum: number;
+  inSeqNum: number;
   config: {
     mode: string;
     host?: string;
@@ -109,7 +111,7 @@ export default function SessionList({ onSelect, selectedId }: SessionListProps =
                   <button style={btn} onClick={() => void handleDisconnect(s.id)}>Disconnect</button>
                 )}
                 <button style={{ ...btn, marginLeft: '0.25rem' }}
-                  onClick={() => setSeqDialog({ sessionId: s.id, out: '1', in: '1', wasConnected: s.status !== 'disconnected' })}>
+                  onClick={() => setSeqDialog({ sessionId: s.id, out: String(s.outSeqNum), in: String(s.inSeqNum), wasConnected: s.status !== 'disconnected' })}>
                   Reset Seq
                 </button>
               </td>
@@ -130,13 +132,19 @@ export default function SessionList({ onSelect, selectedId }: SessionListProps =
             )}
             <label style={label}>
               Outbound seq (next to send)
-              <input style={input} type="number" min="1" value={seqDialog.out}
-                onChange={(e) => setSeqDialog({ ...seqDialog, out: e.target.value })} />
+              <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.25rem' }}>
+                <input style={{ ...input, marginTop: 0, flex: 1 }} type="number" min="1" value={seqDialog.out}
+                  onChange={(e) => setSeqDialog({ ...seqDialog, out: e.target.value })} />
+                <button style={btn} onClick={() => setSeqDialog({ ...seqDialog, out: '1' })}>Reset to 1</button>
+              </div>
             </label>
             <label style={label}>
               Inbound seq (next expected)
-              <input style={input} type="number" min="1" value={seqDialog.in}
-                onChange={(e) => setSeqDialog({ ...seqDialog, in: e.target.value })} />
+              <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.25rem' }}>
+                <input style={{ ...input, marginTop: 0, flex: 1 }} type="number" min="1" value={seqDialog.in}
+                  onChange={(e) => setSeqDialog({ ...seqDialog, in: e.target.value })} />
+                <button style={btn} onClick={() => setSeqDialog({ ...seqDialog, in: '1' })}>Reset to 1</button>
+              </div>
             </label>
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem' }}>
               <button style={{ ...btn, background: '#2563eb', color: '#fff', borderColor: '#2563eb' }} onClick={() => void handleSeqReset()}>Apply</button>

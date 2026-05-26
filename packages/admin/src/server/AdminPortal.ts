@@ -49,6 +49,8 @@ function sessionDto(session: Session) {
   return {
     id: session.id,
     status: session.getStatus(),
+    outSeqNum: session.getOutSeqNum(),
+    inSeqNum: session.getInSeqNum(),
     config: {
       mode: session.config.mode,
       host: session.config.host,

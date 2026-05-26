@@ -62,9 +62,9 @@ export class Session extends EventEmitter {
     this.store = config.store ?? new FileSessionStore(logDir, config.senderCompId, config.targetCompId);
   }
 
-  getStatus(): SessionStatus {
-    return this.status;
-  }
+  getStatus(): SessionStatus { return this.status; }
+  getOutSeqNum(): number { return this.outSeqNum; }
+  getInSeqNum(): number { return this.inSeqNum; }
 
   /**
    * Send an outbound application message. The session adds standard header fields
