@@ -66,6 +66,18 @@ export class Session extends EventEmitter {
     return this.status;
   }
 
+  /**
+   * Send an outbound application message. The session adds standard header fields
+   * (SenderCompID, TargetCompID, MsgSeqNum, SendingTime) automatically.
+   * Throws if the session is not active.
+   */
+  sendMessage(fields: Map<number, string>): void {
+    if (this.status !== 'active') {
+      throw new Error(`Cannot send: session ${this.id} is not active (status: ${this.status})`);
+    }
+    this.send(fields);
+  }
+
   /** Reset in-memory and persisted sequence numbers. Only valid when disconnected. */
   async resetSeqNums(outSeqNum = 1, inSeqNum = 1): Promise<void> {
     this.outSeqNum = outSeqNum;

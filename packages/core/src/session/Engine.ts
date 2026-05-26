@@ -75,6 +75,16 @@ export class Engine {
     return this.entries.get(sessionId)?.session;
   }
 
+  /**
+   * Send an outbound application message on a specific session.
+   * The engine adds standard header fields automatically.
+   */
+  sendMessage(sessionId: string, fields: Map<number, string>): void {
+    const session = this.getSession(sessionId);
+    if (!session) throw new Error(`Session not found: ${sessionId}`);
+    session.sendMessage(fields);
+  }
+
   private createEntry(config: SessionConfig): SessionEntry {
     const session = new Session(config);
     session.onApplicationMessage = (msg) => this.queue.push(msg);
