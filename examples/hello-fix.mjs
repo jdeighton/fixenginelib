@@ -1,7 +1,8 @@
 /**
  * hello-fix.mjs
  *
- * Demonstrates a FIX 4.2 session between an in-process server and client.
+ * Demonstrates a FIX 4.2 session between an in-process server and client,
+ * sending a single E-mini S&P 500 Sep-2026 futures NewOrderSingle.
  *
  * Run from the repo root after `npm run build`:
  *   node examples/hello-fix.mjs
@@ -17,8 +18,8 @@ const LOG_DIR = './examples/logs';
 const serverEngine = new Engine([{
   mode: 'server',
   port: PORT,
-  senderCompId: 'BROKER',
-  targetCompId: 'CLIENT',
+  senderCompId: 'XCME-GW',    // CME Gateway (seller/venue)
+  targetCompId: 'FUND-A',
   beginString: 'FIX.4.2',
   heartbeatIntervalSecs: 30,
   logDir: LOG_DIR,
@@ -30,8 +31,8 @@ const clientEngine = new Engine([{
   mode: 'client',
   host: '127.0.0.1',
   port: PORT,
-  senderCompId: 'CLIENT',
-  targetCompId: 'BROKER',
+  senderCompId: 'FUND-A',
+  targetCompId: 'XCME-GW',
   beginString: 'FIX.4.2',
   heartbeatIntervalSecs: 30,
   logDir: LOG_DIR,
@@ -42,10 +43,16 @@ const clientEngine = new Engine([{
 serverEngine.start();
 clientEngine.start();
 
-// ── 4. Wait for client to go active, then server sends a NewOrderSingle ───────
+// ── 4. Wait for client to go active, then gateway sends a NewOrderSingle ──────
 
-const clientSession = clientEngine.getSession('CLIENT-BROKER-FIX.4.2');
-const serverSessionId = 'BROKER-CLIENT-FIX.4.2';
+const clientSession  = clientEngine.getSession('FUND-A-XCME-GW-FIX.4.2');
+const serverSessionId = 'XCME-GW-FUND-A-FIX.4.2';
+
+function fixNow() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
 
 clientSession.on('status', (status) => {
   if (status !== 'active') return;
@@ -60,16 +67,20 @@ clientSession.on('status', (status) => {
       return;
     }
 
-    console.log('[server] Sending NewOrderSingle (35=D) to client...');
+    console.log('[server] Sending NewOrderSingle (35=D) — ESU6 E-mini S&P 500 Sep 2026...');
     serverEngine.sendMessage(serverSessionId, new Map([
-      [35, 'D'],            // MsgType = NewOrderSingle
-      [11, 'ORD-001'],      // ClOrdID
-      [55, 'AAPL'],         // Symbol
-      [54, '1'],            // Side = Buy
-      [60, '20240115-10:00:00'], // TransactTime
-      [40, '2'],            // OrdType = Limit
-      [44, '189.50'],       // Price
-      [38, '100'],          // OrderQty
+      [35,  'D'],          // MsgType        = NewOrderSingle
+      [11,  'ORD-001'],    // ClOrdID
+      [1,   'ACC-42'],     // Account
+      [55,  'ESU6'],       // Symbol          — E-mini S&P 500 Sep 2026
+      [207, 'XCME'],       // SecurityExchange — CME MIC code
+      [167, 'FUT'],        // SecurityType    — Futures
+      [200, '202609'],     // MaturityMonthYear
+      [54,  '1'],          // Side            = Buy
+      [60,  fixNow()],     // TransactTime
+      [40,  '2'],          // OrdType         = Limit
+      [44,  '5923.25'],    // Price           (1 tick = $12.50, quoted in index points)
+      [38,  '10'],         // OrderQty        (contracts)
     ]));
   }, 50);
 });
@@ -79,13 +90,17 @@ clientSession.on('status', (status) => {
 async function consumeMessages() {
   for await (const msg of clientEngine.messages()) {
     console.log('[client] Received application message:');
-    console.log(`  MsgType  (35): ${msg.get(35)}`);
-    console.log(`  ClOrdID  (11): ${msg.get(11)}`);
-    console.log(`  Symbol   (55): ${msg.get(55)}`);
-    console.log(`  Side     (54): ${msg.get(54) === '1' ? 'Buy' : 'Sell'}`);
-    console.log(`  OrdType  (40): ${msg.get(40) === '2' ? 'Limit' : msg.get(40)}`);
-    console.log(`  Price    (44): ${msg.get(44)}`);
-    console.log(`  Qty      (38): ${msg.get(38)}`);
+    console.log(`  MsgType    (35): ${msg.get(35)} (NewOrderSingle)`);
+    console.log(`  ClOrdID    (11): ${msg.get(11)}`);
+    console.log(`  Account     (1): ${msg.get(1)}`);
+    console.log(`  Symbol     (55): ${msg.get(55)}`);
+    console.log(`  Exchange  (207): ${msg.get(207)}`);
+    console.log(`  SecType   (167): ${msg.get(167)}`);
+    console.log(`  Expiry    (200): ${msg.get(200)}`);
+    console.log(`  Side       (54): ${msg.get(54) === '1' ? 'Buy' : 'Sell'}`);
+    console.log(`  OrdType    (40): ${msg.get(40) === '2' ? 'Limit' : msg.get(40)}`);
+    console.log(`  Price      (44): ${msg.get(44)}`);
+    console.log(`  Qty        (38): ${msg.get(38)} contracts`);
     console.log();
 
     // One message is enough for this demo
