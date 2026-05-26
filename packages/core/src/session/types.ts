@@ -2,6 +2,11 @@ import type { DataDictionary } from '../dictionary/DataDictionary.js';
 
 export type BeginString = 'FIX.4.2' | 'FIX.4.4';
 
+export interface SessionStore {
+  load(): Promise<{ outSeqNum: number; inSeqNum: number }>;
+  save(state: { outSeqNum: number; inSeqNum: number }): Promise<void>;
+}
+
 export interface SessionConfig {
   mode: 'client';
   host: string;
@@ -12,6 +17,7 @@ export interface SessionConfig {
   heartbeatIntervalSecs: number;
   logDir?: string;
   dataDictionary?: DataDictionary;
+  store?: SessionStore;
 }
 
 export type SessionStatus = 'disconnected' | 'connecting' | 'logon_sent' | 'active' | 'logout_sent';

@@ -5,8 +5,9 @@ import { Message } from '../codec/Message.js';
 import { serialize } from '../codec/serialize.js';
 import { DataDictionary } from '../dictionary/DataDictionary.js';
 import { FIXStreamParser } from './FIXStreamParser.js';
+import { FileSessionStore } from './FileSessionStore.js';
 import { SessionLogger } from './SessionLogger.js';
-import type { SessionConfig, SessionStatus } from './types.js';
+import type { SessionConfig, SessionStatus, SessionStore } from './types.js';
 
 /** Session-layer message types — never surfaced to the host application. */
 const SESSION_MSG_TYPES = new Set(['0', '1', '2', '4', '5', 'A']);
@@ -28,6 +29,7 @@ export class Session extends EventEmitter {
   private outSeqNum = 1;
   private inSeqNum = 1;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private store: SessionStore;
 
   private logoutResolve: (() => void) | null = null;
 
@@ -39,11 +41,9 @@ export class Session extends EventEmitter {
     this.config = config;
     this.id = `${config.senderCompId}-${config.targetCompId}-${config.beginString}`;
     this.dict = config.dataDictionary ?? DataDictionary.forVersion(config.beginString);
-    this.logger = new SessionLogger(
-      config.logDir ?? './logs',
-      config.senderCompId,
-      config.targetCompId,
-    );
+    const logDir = config.logDir ?? './logs';
+    this.logger = new SessionLogger(logDir, config.senderCompId, config.targetCompId);
+    this.store = config.store ?? new FileSessionStore(logDir, config.senderCompId, config.targetCompId);
   }
 
   getStatus(): SessionStatus {
@@ -60,7 +60,7 @@ export class Session extends EventEmitter {
 
     socket.setEncoding('utf8');
 
-    socket.on('connect', () => this.onConnected());
+    socket.on('connect', () => { void this.onConnected(); });
     socket.on('data', (chunk: string) => this.parser.feed(chunk, (raw) => this.onRawMessage(raw)));
     socket.on('close', () => this.onDisconnected());
     socket.on('error', (err) => {
@@ -89,8 +89,11 @@ export class Session extends EventEmitter {
 
   // ── Private: connection lifecycle ─────────────────────────────────────────
 
-  private onConnected(): void {
+  private async onConnected(): Promise<void> {
     this.parser.reset();
+    const stored = await this.store.load();
+    this.outSeqNum = stored.outSeqNum;
+    this.inSeqNum = stored.inSeqNum;
     this.sendLogon();
     this.status = 'logon_sent';
     this.emit('status', this.status);
@@ -122,6 +125,7 @@ export class Session extends EventEmitter {
     }
 
     this.inSeqNum = Number(msg.get(34) ?? this.inSeqNum) + 1;
+    void this.store.save({ outSeqNum: this.outSeqNum, inSeqNum: this.inSeqNum });
 
     const msgType = msg.get(35) ?? '';
 
@@ -181,6 +185,7 @@ export class Session extends EventEmitter {
     const raw = serialize(this.config.beginString, sessionFields);
     this.logger.log('OUT', raw);
     this.socket?.write(raw);
+    void this.store.save({ outSeqNum: this.outSeqNum, inSeqNum: this.inSeqNum });
   }
 
   private sendLogon(): void {
