@@ -1,5 +1,6 @@
 import { ParseError } from './errors.js';
 import { computeChecksum } from './checksum.js';
+import type { ValidationIssue } from '../validation/ValidationError.js';
 
 export const SOH = '\x01';
 
@@ -13,6 +14,7 @@ export class Message {
   readonly timestamp: Date;
   readonly direction: 'IN' | 'OUT';
   readonly sessionId: string;
+  readonly validationErrors: ValidationIssue[];
   private readonly _dict?: IDataDictionary;
 
   private constructor(
@@ -22,6 +24,7 @@ export class Message {
     direction: 'IN' | 'OUT',
     sessionId: string,
     dict?: IDataDictionary,
+    validationErrors: ValidationIssue[] = [],
   ) {
     this._tags = tags;
     this.raw = raw;
@@ -29,6 +32,7 @@ export class Message {
     this.direction = direction;
     this.sessionId = sessionId;
     this._dict = dict;
+    this.validationErrors = validationErrors;
   }
 
   get(tag: number): string | undefined {
@@ -38,6 +42,24 @@ export class Message {
   /** Returns the human-readable field name for the tag, or the tag number as a string if no dictionary is available. */
   getDecoded(tag: number): string {
     return this._dict?.getFieldName(tag) ?? String(tag);
+  }
+
+  /** Returns a new Message with the given validation errors attached. */
+  withValidationErrors(errors: ValidationIssue[]): Message {
+    return new Message(
+      this._tags,
+      this.raw,
+      this.timestamp,
+      this.direction,
+      this.sessionId,
+      this._dict,
+      errors,
+    );
+  }
+
+  /** Exposes the internal tag map for use by the validation layer. */
+  tags(): ReadonlyMap<number, string> {
+    return this._tags;
   }
 
   static parse(

@@ -34,6 +34,13 @@ export class DataDictionary {
     return this._data.messages.get(msgType)?.requiredTags ?? [];
   }
 
+  /** Returns the valid enum values for a field, or undefined if the field has no restricted value set. */
+  getEnumValues(tag: number): string[] | undefined {
+    const field = this._data.byTag.get(tag);
+    if (!field || field.enums.size === 0) return undefined;
+    return [...field.enums.keys()];
+  }
+
   static forVersion(version: 'FIX.4.2' | 'FIX.4.4'): DataDictionary {
     const filename = version === 'FIX.4.2' ? 'FIX42.xml' : 'FIX44.xml';
     const xml = readFileSync(join(__dirname, 'specs', filename), 'utf8');
