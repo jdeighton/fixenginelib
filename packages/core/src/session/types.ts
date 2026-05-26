@@ -8,8 +8,9 @@ export interface SessionStore {
 }
 
 export interface SessionConfig {
-  mode: 'client';
-  host: string;
+  mode: 'client' | 'server';
+  /** Client mode: remote host to connect to. Server mode: local bind address (default '0.0.0.0'). */
+  host?: string;
   port: number;
   senderCompId: string;
   targetCompId: string;

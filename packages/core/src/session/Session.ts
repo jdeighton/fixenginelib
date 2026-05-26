@@ -55,12 +55,28 @@ export class Session extends EventEmitter {
     this.status = 'connecting';
     this.emit('status', this.status);
 
-    const socket = createConnection({ host: this.config.host, port: this.config.port });
-    this.socket = socket;
-
-    socket.setEncoding('utf8');
-
+    const socket = createConnection({ host: this.config.host ?? '127.0.0.1', port: this.config.port });
     socket.on('connect', () => { void this.onConnected(); });
+    this.attachSocket(socket);
+  }
+
+  async acceptSocket(socket: Socket): Promise<void> {
+    if (this.status !== 'disconnected') {
+      socket.destroy();
+      return;
+    }
+    this.parser.reset();
+    const stored = await this.store.load();
+    this.outSeqNum = stored.outSeqNum;
+    this.inSeqNum = stored.inSeqNum;
+    this.status = 'connecting';
+    this.emit('status', this.status);
+    this.attachSocket(socket);
+  }
+
+  private attachSocket(socket: Socket): void {
+    this.socket = socket;
+    socket.setEncoding('utf8');
     socket.on('data', (chunk: string) => this.parser.feed(chunk, (raw) => this.onRawMessage(raw)));
     socket.on('close', () => this.onDisconnected());
     socket.on('error', (err) => {
@@ -142,6 +158,13 @@ export class Session extends EventEmitter {
     switch (msgType) {
       case 'A': // Logon
         if (this.status === 'logon_sent') {
+          // Client mode: received Logon response from server
+          this.status = 'active';
+          this.emit('status', this.status);
+          this.startHeartbeat();
+        } else if (this.status === 'connecting') {
+          // Server mode: received Logon from client — respond and go active
+          this.sendLogon();
           this.status = 'active';
           this.emit('status', this.status);
           this.startHeartbeat();
