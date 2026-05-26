@@ -64,6 +64,13 @@ export class Session extends EventEmitter {
     return this.status;
   }
 
+  /** Reset in-memory and persisted sequence numbers. Only valid when disconnected. */
+  async resetSeqNums(outSeqNum = 1, inSeqNum = 1): Promise<void> {
+    this.outSeqNum = outSeqNum;
+    this.inSeqNum = inSeqNum;
+    await this.store.save({ outSeqNum, inSeqNum });
+  }
+
   connect(): void {
     this.intentionalDisconnect = false;
     this.reconnectAttempts = 0;
