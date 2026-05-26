@@ -7,5 +7,6 @@ export {
   type ValidationIssue,
   type ValidationReason,
 } from './validation/index.js';
+export { Engine, Session, type SessionConfig, type SessionStatus, type BeginString } from './session/index.js';
 
 export const ENGINE_VERSION = '0.0.0';
