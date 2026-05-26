@@ -243,11 +243,66 @@ npm run build
 # Run tests
 npm test
 
-# Run the example
-node examples/hello-fix.mjs
-
 # Start the Vite dev server for the admin UI (proxies /api to :8080)
 cd packages/admin && npm run dev
+```
+
+## Examples
+
+All examples use September 2026 futures contracts with ISO 10383 MIC codes
+for the exchange identifier (FIX tag 207).
+
+### `hello-fix.mjs` — minimal single-message demo
+
+An in-process client sends one E-mini S&P 500 (ESU6) NewOrderSingle to an
+in-process server, prints the decoded fields, then exits cleanly.
+
+```bash
+node examples/hello-fix.mjs
+```
+
+### `demo-with-admin.mjs` — persistent session with Admin Portal
+
+An in-process server and client maintain a live FIX session. The server sends
+a new futures order every 5 seconds, cycling through ESU6, NQU6, ZNU6, CLU6,
+and GCU6. The Admin Portal runs at `http://localhost:8080`.
+
+```bash
+node examples/demo-with-admin.mjs
+# then open http://localhost:8080
+```
+
+### Multi-client example — `server.mjs` + `client-fund-a.mjs` + `client-fund-b.mjs`
+
+A realistic three-process scenario: a shared gateway server accepts connections
+from two independent fund clients on separate ports. Each client has its own
+Admin Portal so you can observe either a single client-to-server interaction
+or the full picture across both clients from the server view.
+
+**Start the gateway first, then each client in its own terminal:**
+
+```bash
+# Terminal 1 — XCME Gateway server
+node examples/server.mjs
+
+# Terminal 2 — FUND-A: equity index + rates futures
+node examples/client-fund-a.mjs
+
+# Terminal 3 — FUND-B: commodity futures
+node examples/client-fund-b.mjs
+```
+
+| Process | Port | Products | Account | Interval | Admin Portal |
+|---------|------|----------|---------|----------|--------------|
+| `server.mjs` | 9878 (FUND-A), 9879 (FUND-B) | — | — | — | http://localhost:8080 |
+| `client-fund-a.mjs` | → 9878 | ESU6, NQU6, ZNU6 | ACC-001 | 10–15 s | http://localhost:8081 |
+| `client-fund-b.mjs` | → 9879 | CLU6, GCU6 | ACC-002 | 5–10 s | http://localhost:8082 |
+
+The server console logs every inbound order prefixed with the sender and account:
+
+```
+[FUND-A / ACC-001]  FA-0003  BUY   5 ESU6 @ 5921.75  [XCME  202609]
+[FUND-B / ACC-002]  FB-0002  SELL 12 CLU6 @ 71.88    [XNYM  202609]
 ```
 
 ## Architecture
@@ -275,7 +330,11 @@ fixenginelib/
 │               ├── SessionList.tsx
 │               └── MessageViewer.tsx
 └── examples/
-    └── hello-fix.mjs             Server + client demo
+    ├── hello-fix.mjs             Minimal single-message demo
+    ├── demo-with-admin.mjs       Persistent session with Admin Portal
+    ├── server.mjs                Multi-client gateway server
+    ├── client-fund-a.mjs         FUND-A client (ESU6, NQU6, ZNU6)
+    └── client-fund-b.mjs         FUND-B client (CLU6, GCU6)
 ```
 
 ## License
