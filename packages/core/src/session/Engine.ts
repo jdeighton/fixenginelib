@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
 import type { Server } from 'node:net';
+import { createServer as createTlsServer } from 'node:tls';
 import { Message } from '../codec/Message.js';
 import { AsyncQueue } from './AsyncQueue.js';
 import { Session } from './Session.js';
@@ -23,9 +24,22 @@ export class Engine {
       if (session.config.mode === 'client') {
         session.connect();
       } else {
-        const server = createServer((socket) => { void session.acceptSocket(socket); });
-        server.listen(session.config.port, session.config.host ?? '0.0.0.0');
-        this.servers.push(server);
+        const bindHost = session.config.host ?? '0.0.0.0';
+        const { port, tls } = session.config;
+
+        if (tls) {
+          const server = createTlsServer(
+            { cert: tls.cert, key: tls.key, ca: tls.ca, requestCert: false },
+            (socket) => { void session.acceptSocket(socket); },
+          );
+          // tls.Server extends net.Server so the cast is safe
+          this.servers.push(server as unknown as Server);
+          server.listen(port, bindHost);
+        } else {
+          const server = createServer((socket) => { void session.acceptSocket(socket); });
+          this.servers.push(server);
+          server.listen(port, bindHost);
+        }
       }
     }
   }

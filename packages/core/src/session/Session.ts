@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
 import { EventEmitter } from 'node:events';
 import { Message } from '../codec/Message.js';
 import { serialize } from '../codec/serialize.js';
@@ -7,10 +8,20 @@ import { DataDictionary } from '../dictionary/DataDictionary.js';
 import { FIXStreamParser } from './FIXStreamParser.js';
 import { FileSessionStore } from './FileSessionStore.js';
 import { SessionLogger } from './SessionLogger.js';
-import type { SessionConfig, SessionStatus, SessionStore } from './types.js';
+import type { SessionConfig, SessionStatus, SessionStore, TlsConfig } from './types.js';
 
 /** Session-layer message types — never surfaced to the host application. */
 const SESSION_MSG_TYPES = new Set(['0', '1', '2', '4', '5', 'A']);
+
+function tlsConfigToConnectOptions(cfg: TlsConfig) {
+  return {
+    cert: cfg.cert,
+    key: cfg.key,
+    ca: cfg.ca,
+    rejectUnauthorized: cfg.rejectUnauthorized ?? true,
+    passphrase: cfg.passphrase,
+  };
+}
 
 function fixTimestamp(d: Date = new Date()): string {
   return d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 17);
@@ -55,9 +66,18 @@ export class Session extends EventEmitter {
     this.status = 'connecting';
     this.emit('status', this.status);
 
-    const socket = createConnection({ host: this.config.host ?? '127.0.0.1', port: this.config.port });
-    socket.on('connect', () => { void this.onConnected(); });
-    this.attachSocket(socket);
+    const host = this.config.host ?? '127.0.0.1';
+    const { port } = this.config;
+
+    if (this.config.tls) {
+      const socket = tlsConnect({ host, port, ...tlsConfigToConnectOptions(this.config.tls) });
+      socket.on('secureConnect', () => { void this.onConnected(); });
+      this.attachSocket(socket);
+    } else {
+      const socket = createConnection({ host, port });
+      socket.on('connect', () => { void this.onConnected(); });
+      this.attachSocket(socket);
+    }
   }
 
   async acceptSocket(socket: Socket): Promise<void> {

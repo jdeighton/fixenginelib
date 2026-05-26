@@ -1,6 +1,12 @@
+import type { SecureContextOptions } from 'node:tls';
 import type { DataDictionary } from '../dictionary/DataDictionary.js';
 
 export type BeginString = 'FIX.4.2' | 'FIX.4.4';
+
+export interface TlsConfig extends Pick<SecureContextOptions, 'cert' | 'key' | 'ca' | 'passphrase'> {
+  /** Skip peer certificate verification. Defaults to true (verify). */
+  rejectUnauthorized?: boolean;
+}
 
 export interface SessionStore {
   load(): Promise<{ outSeqNum: number; inSeqNum: number }>;
@@ -19,6 +25,8 @@ export interface SessionConfig {
   logDir?: string;
   dataDictionary?: DataDictionary;
   store?: SessionStore;
+  /** When present, upgrades the connection to TLS. */
+  tls?: TlsConfig;
 }
 
 export type SessionStatus = 'disconnected' | 'connecting' | 'logon_sent' | 'active' | 'logout_sent';
