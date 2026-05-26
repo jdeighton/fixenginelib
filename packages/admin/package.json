@@ -11,13 +11,24 @@
     }
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && npm run build:ui",
+    "build:ui": "vite build",
+    "dev": "vite",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@fixenginelib/core": "*"
+    "@fastify/static": "^8.0.0",
+    "@fastify/websocket": "^11.0.0",
+    "@fixenginelib/core": "*",
+    "fastify": "^5.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "@types/react": "^18.0.0",
+    "@types/react-dom": "^18.0.0",
+    "@vitejs/plugin-react": "^4.0.0",
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0",
+    "vite": "^6.0.0"
   }
 }
