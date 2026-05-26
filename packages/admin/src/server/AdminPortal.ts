@@ -126,8 +126,9 @@ export class AdminPortal {
       const { id } = req.params as { id: string };
       const session = engine.getSession(id);
       if (!session) return reply.code(404).send({ error: 'Session not found' });
+      // Disconnect gracefully first so the reset is safe regardless of current state.
       if (session.getStatus() !== 'disconnected') {
-        return reply.code(409).send({ error: 'Session must be disconnected before resetting sequence numbers' });
+        await session.disconnect();
       }
       const body = req.body as { outSeqNum?: number; inSeqNum?: number } | undefined ?? {};
       await session.resetSeqNums(body.outSeqNum, body.inSeqNum);

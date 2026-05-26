@@ -39,7 +39,7 @@ interface SessionListProps {
 export default function SessionList({ onSelect, selectedId }: SessionListProps = {}) {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [seqDialog, setSeqDialog] = useState<{ sessionId: string; out: string; in: string } | null>(null);
+  const [seqDialog, setSeqDialog] = useState<{ sessionId: string; out: string; in: string; wasConnected: boolean } | null>(null);
 
   const fetchSessions = useCallback(() => {
     fetch('/api/sessions')
@@ -101,19 +101,17 @@ export default function SessionList({ onSelect, selectedId }: SessionListProps =
               <td style={{ ...td, color: STATUS_COLORS[s.status] ?? '#374151', fontWeight: 600 }}>
                 {s.status}
               </td>
-              <td style={td}>
+              <td style={{ ...td, whiteSpace: 'nowrap' }}>
                 {s.config.mode === 'client' && s.status === 'disconnected' && (
                   <button style={btn} onClick={() => void handleConnect(s.id)}>Connect</button>
                 )}
                 {s.status !== 'disconnected' && (
                   <button style={btn} onClick={() => void handleDisconnect(s.id)}>Disconnect</button>
                 )}
-                {s.status === 'disconnected' && (
-                  <button style={{ ...btn, marginLeft: '0.25rem' }}
-                    onClick={() => setSeqDialog({ sessionId: s.id, out: '1', in: '1' })}>
-                    Reset Seq
-                  </button>
-                )}
+                <button style={{ ...btn, marginLeft: '0.25rem' }}
+                  onClick={() => setSeqDialog({ sessionId: s.id, out: '1', in: '1', wasConnected: s.status !== 'disconnected' })}>
+                  Reset Seq
+                </button>
               </td>
             </tr>
           ))}
@@ -123,19 +121,25 @@ export default function SessionList({ onSelect, selectedId }: SessionListProps =
       {seqDialog && (
         <div style={overlay}>
           <div style={dialog}>
-            <h2 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Reset Sequence Numbers</h2>
+            <h2 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>Reset Sequence Numbers</h2>
+            <p style={{ fontSize: '0.8rem', color: '#6b7280', marginBottom: '0.25rem' }}>{seqDialog.sessionId}</p>
+            {seqDialog.wasConnected && (
+              <p style={{ fontSize: '0.8rem', color: '#b45309', background: '#fef3c7', padding: '0.4rem 0.6rem', borderRadius: '0.25rem', marginBottom: '0.75rem' }}>
+                The session is currently active and will be disconnected before the reset is applied. Client sessions will reconnect automatically.
+              </p>
+            )}
             <label style={label}>
-              Outbound (next to send)
+              Outbound seq (next to send)
               <input style={input} type="number" min="1" value={seqDialog.out}
                 onChange={(e) => setSeqDialog({ ...seqDialog, out: e.target.value })} />
             </label>
             <label style={label}>
-              Inbound (next expected)
+              Inbound seq (next expected)
               <input style={input} type="number" min="1" value={seqDialog.in}
                 onChange={(e) => setSeqDialog({ ...seqDialog, in: e.target.value })} />
             </label>
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem' }}>
-              <button style={btn} onClick={() => void handleSeqReset()}>Apply</button>
+              <button style={{ ...btn, background: '#2563eb', color: '#fff', borderColor: '#2563eb' }} onClick={() => void handleSeqReset()}>Apply</button>
               <button style={btn} onClick={() => setSeqDialog(null)}>Cancel</button>
             </div>
           </div>

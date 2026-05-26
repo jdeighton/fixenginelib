@@ -126,11 +126,25 @@ describe('AdminPortal session controls', () => {
     expect(Array.isArray(resp.items)).toBe(true);
   });
 
-  it('POST /api/sessions/:id/seq returns 409 when session is not disconnected', async () => {
-    // Create a mock session that reports active status
-    // We cannot easily put the session in active state without a real server,
-    // so we test via the connect endpoint returning a status change.
-    // For this test, verify 400 for server-mode session connect attempt.
+  it('POST /api/sessions/:id/seq resets sequence numbers even when already disconnected (idempotent)', async () => {
+    engine.addSession({
+      mode: 'client',
+      host: '127.0.0.1',
+      port: 9999,
+      senderCompId: 'SENDER2',
+      targetCompId: 'TARGET2',
+      beginString: 'FIX.4.2',
+      heartbeatIntervalSecs: 30,
+    });
+
+    // Call twice — second call should also succeed
+    await post('/api/sessions/SENDER2-TARGET2-FIX.4.2/seq', { outSeqNum: 5, inSeqNum: 3 });
+    const { status, body } = await post('/api/sessions/SENDER2-TARGET2-FIX.4.2/seq', { outSeqNum: 10, inSeqNum: 7 });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ outSeqNum: 10, inSeqNum: 7 });
+  });
+
+  it('POST /api/sessions/:id/connect returns 400 for server-mode session', async () => {
     engine.addSession({
       mode: 'server',
       port: 19301,
@@ -141,6 +155,6 @@ describe('AdminPortal session controls', () => {
     });
 
     const { status } = await post('/api/sessions/SERVER-CLIENT-FIX.4.2/connect');
-    expect(status).toBe(400); // Not a client session
+    expect(status).toBe(400);
   });
 });
