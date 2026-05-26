@@ -6,51 +6,105 @@ import { AsyncQueue } from './AsyncQueue.js';
 import { Session } from './Session.js';
 import type { SessionConfig } from './types.js';
 
+interface SessionEntry {
+  session: Session;
+  server?: Server;
+}
+
 export class Engine {
-  private readonly sessions: Session[] = [];
-  private readonly servers: Server[] = [];
+  private readonly entries = new Map<string, SessionEntry>();
   private readonly queue = new AsyncQueue<Message>();
+  private started = false;
 
   constructor(configs: SessionConfig[]) {
     for (const cfg of configs) {
-      const session = new Session(cfg);
-      session.onApplicationMessage = (msg) => this.queue.push(msg);
-      this.sessions.push(session);
+      this.createEntry(cfg);
     }
   }
 
   start(): void {
-    for (const session of this.sessions) {
-      if (session.config.mode === 'client') {
-        session.connect();
-      } else {
-        const bindHost = session.config.host ?? '0.0.0.0';
-        const { port, tls } = session.config;
-
-        if (tls) {
-          const server = createTlsServer(
-            { cert: tls.cert, key: tls.key, ca: tls.ca, requestCert: false },
-            (socket) => { void session.acceptSocket(socket); },
-          );
-          // tls.Server extends net.Server so the cast is safe
-          this.servers.push(server as unknown as Server);
-          server.listen(port, bindHost);
-        } else {
-          const server = createServer((socket) => { void session.acceptSocket(socket); });
-          this.servers.push(server);
-          server.listen(port, bindHost);
-        }
-      }
+    this.started = true;
+    for (const entry of this.entries.values()) {
+      this.activateEntry(entry);
     }
   }
 
   async stop(): Promise<void> {
-    await Promise.all(this.sessions.map((s) => s.disconnect()));
-    await Promise.all(this.servers.map((s) => new Promise<void>((r) => s.close(() => r()))));
+    this.started = false;
+    const entries = [...this.entries.values()];
+    await Promise.all(entries.map(({ session }) => session.disconnect()));
+    await Promise.all(
+      entries.map(({ server }) =>
+        server ? new Promise<void>((r) => server.close(() => r())) : Promise.resolve(),
+      ),
+    );
     this.queue.close();
   }
 
   messages(): AsyncIterable<Message> {
     return this.queue;
+  }
+
+  /** Add a session at runtime. If the engine is already started, connects or begins listening immediately. */
+  addSession(config: SessionConfig): Session {
+    const entry = this.createEntry(config);
+    if (this.started) {
+      this.activateEntry(entry);
+    }
+    return entry.session;
+  }
+
+  /** Disconnect and remove a session by its id. */
+  async removeSession(sessionId: string): Promise<void> {
+    const entry = this.entries.get(sessionId);
+    if (!entry) return;
+
+    await entry.session.disconnect();
+    if (entry.server) {
+      await new Promise<void>((resolve) => entry.server!.close(() => resolve()));
+    }
+
+    this.entries.delete(sessionId);
+  }
+
+  getSessions(): Session[] {
+    return [...this.entries.values()].map((e) => e.session);
+  }
+
+  getSession(sessionId: string): Session | undefined {
+    return this.entries.get(sessionId)?.session;
+  }
+
+  private createEntry(config: SessionConfig): SessionEntry {
+    const session = new Session(config);
+    session.onApplicationMessage = (msg) => this.queue.push(msg);
+
+    let server: Server | undefined;
+    if (config.mode === 'server') {
+      if (config.tls) {
+        const tlsServer = createTlsServer(
+          { cert: config.tls.cert, key: config.tls.key, ca: config.tls.ca, requestCert: false },
+          (socket) => { void session.acceptSocket(socket); },
+        );
+        server = tlsServer as unknown as Server;
+      } else {
+        server = createServer((socket) => { void session.acceptSocket(socket); });
+      }
+    }
+
+    const entry: SessionEntry = { session, server };
+    this.entries.set(session.id, entry);
+    return entry;
+  }
+
+  private activateEntry(entry: SessionEntry): void {
+    if (entry.session.config.mode === 'client') {
+      entry.session.connect();
+    } else if (entry.server) {
+      entry.server.listen(
+        entry.session.config.port,
+        entry.session.config.host ?? '0.0.0.0',
+      );
+    }
   }
 }
