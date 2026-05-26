@@ -72,11 +72,13 @@ export class AdminPortal {
     this.port = options.port ?? 8080;
     this.host = options.host ?? '127.0.0.1';
     this.fastify = Fastify({ logger: false });
-    void this.fastify.register(fastifyWebsocket);
-    this.registerRoutes();
   }
 
   async start(): Promise<void> {
+    // WebSocket plugin must be awaited before routes are registered so that
+    // req.params is populated inside WebSocket handlers (Fastify v5 behaviour).
+    await this.fastify.register(fastifyWebsocket);
+    this.registerRoutes();
     const uiDistPath = join(__dirname, '../../ui/dist');
     await this.fastify.register(fastifyStatic, {
       root: uiDistPath,
