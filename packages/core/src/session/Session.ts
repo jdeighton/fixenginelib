@@ -8,7 +8,7 @@ import { DataDictionary } from '../dictionary/DataDictionary.js';
 import { FIXStreamParser } from './FIXStreamParser.js';
 import { FileSessionStore } from './FileSessionStore.js';
 import { SessionLogger } from './SessionLogger.js';
-import type { SessionConfig, SessionStatus, SessionStore, TlsConfig } from './types.js';
+import type { SessionConfig, SessionStatus, SessionStore, SeqMismatchPolicy, TlsConfig } from './types.js';
 
 /** Session-layer message types — never surfaced to the host application. */
 const SESSION_MSG_TYPES = new Set(['0', '1', '2', '4', '5', 'A']);
@@ -36,13 +36,16 @@ export class Session extends EventEmitter {
   private parser = new FIXStreamParser();
   private logger: SessionLogger;
   private dict: DataDictionary;
+  private store: SessionStore;
 
   private outSeqNum = 1;
   private inSeqNum = 1;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-  private store: SessionStore;
 
   private logoutResolve: (() => void) | null = null;
+  private intentionalDisconnect = false;
+  private reconnectAttempts = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Called by Engine to deliver Application Messages to the host queue. */
   onApplicationMessage?: (msg: Message) => void;
@@ -62,22 +65,9 @@ export class Session extends EventEmitter {
   }
 
   connect(): void {
-    if (this.status !== 'disconnected') return;
-    this.status = 'connecting';
-    this.emit('status', this.status);
-
-    const host = this.config.host ?? '127.0.0.1';
-    const { port } = this.config;
-
-    if (this.config.tls) {
-      const socket = tlsConnect({ host, port, ...tlsConfigToConnectOptions(this.config.tls) });
-      socket.on('secureConnect', () => { void this.onConnected(); });
-      this.attachSocket(socket);
-    } else {
-      const socket = createConnection({ host, port });
-      socket.on('connect', () => { void this.onConnected(); });
-      this.attachSocket(socket);
-    }
+    this.intentionalDisconnect = false;
+    this.reconnectAttempts = 0;
+    this.doConnect();
   }
 
   async acceptSocket(socket: Socket): Promise<void> {
@@ -94,18 +84,13 @@ export class Session extends EventEmitter {
     this.attachSocket(socket);
   }
 
-  private attachSocket(socket: Socket): void {
-    this.socket = socket;
-    socket.setEncoding('utf8');
-    socket.on('data', (chunk: string) => this.parser.feed(chunk, (raw) => this.onRawMessage(raw)));
-    socket.on('close', () => this.onDisconnected());
-    socket.on('error', (err) => {
-      this.emit('error', err);
-      this.onDisconnected();
-    });
-  }
-
   async disconnect(): Promise<void> {
+    this.intentionalDisconnect = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
     if (this.status === 'disconnected') return;
 
     if (this.status === 'active') {
@@ -125,6 +110,36 @@ export class Session extends EventEmitter {
 
   // ── Private: connection lifecycle ─────────────────────────────────────────
 
+  private doConnect(): void {
+    if (this.status !== 'disconnected') return;
+    this.status = 'connecting';
+    this.emit('status', this.status);
+
+    const host = this.config.host ?? '127.0.0.1';
+    const { port } = this.config;
+
+    if (this.config.tls) {
+      const socket = tlsConnect({ host, port, ...tlsConfigToConnectOptions(this.config.tls) });
+      socket.on('secureConnect', () => { void this.onConnected(); });
+      this.attachSocket(socket);
+    } else {
+      const socket = createConnection({ host, port });
+      socket.on('connect', () => { void this.onConnected(); });
+      this.attachSocket(socket);
+    }
+  }
+
+  private attachSocket(socket: Socket): void {
+    this.socket = socket;
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => this.parser.feed(chunk, (raw) => this.onRawMessage(raw)));
+    socket.on('close', () => this.onDisconnected());
+    socket.on('error', (err) => {
+      this.emit('error', err);
+      this.onDisconnected();
+    });
+  }
+
   private async onConnected(): Promise<void> {
     this.parser.reset();
     const stored = await this.store.load();
@@ -141,6 +156,33 @@ export class Session extends EventEmitter {
     this.socket = null;
     this.status = 'disconnected';
     this.emit('status', this.status);
+
+    if (!this.intentionalDisconnect && this.config.mode === 'client' && this.config.reconnect) {
+      this.scheduleReconnect();
+    }
+  }
+
+  private scheduleReconnect(): void {
+    const cfg = this.config.reconnect!;
+    const maxAttempts = cfg.maxAttempts ?? 0;
+
+    if (maxAttempts > 0 && this.reconnectAttempts >= maxAttempts) {
+      this.emit('reconnect_exhausted');
+      return;
+    }
+
+    const baseDelay = cfg.delayMs ?? 1000;
+    const factor = cfg.backoffFactor ?? 2;
+    const maxDelay = cfg.maxDelayMs ?? 30000;
+    const delayMs = Math.min(baseDelay * Math.pow(factor, this.reconnectAttempts), maxDelay);
+
+    this.reconnectAttempts++;
+    this.emit('reconnect_scheduled', { attempt: this.reconnectAttempts, delayMs });
+
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.doConnect();
+    }, delayMs);
   }
 
   private onRawMessage(raw: string): void {
@@ -160,15 +202,56 @@ export class Session extends EventEmitter {
       return;
     }
 
-    this.inSeqNum = Number(msg.get(34) ?? this.inSeqNum) + 1;
-    void this.store.save({ outSeqNum: this.outSeqNum, inSeqNum: this.inSeqNum });
-
+    const receivedSeqNum = Number(msg.get(34) ?? 0);
     const msgType = msg.get(35) ?? '';
+
+    // Only enforce sequence number ordering once the session is active
+    if (this.status === 'active' && msgType !== 'A') {
+      if (receivedSeqNum < this.inSeqNum) {
+        // Duplicate or replayed — send Logout
+        this.sendLogout();
+        this.socket?.destroy();
+        return;
+      }
+
+      if (receivedSeqNum > this.inSeqNum) {
+        // Gap detected — apply configured policy
+        const policy: SeqMismatchPolicy = this.config.seqMismatch ?? 'resend';
+        this.handleSeqMismatch(receivedSeqNum, policy);
+        if (policy !== 'reset') return; // don't process this message further
+      }
+    }
+
+    this.inSeqNum = receivedSeqNum + 1;
+    void this.store.save({ outSeqNum: this.outSeqNum, inSeqNum: this.inSeqNum });
 
     if (SESSION_MSG_TYPES.has(msgType)) {
       this.handleSessionMessage(msgType, msg);
     } else {
       this.onApplicationMessage?.(msg);
+    }
+  }
+
+  private handleSeqMismatch(receivedSeqNum: number, policy: SeqMismatchPolicy): void {
+    this.emit('seq_mismatch', { expected: this.inSeqNum, received: receivedSeqNum, policy });
+
+    switch (policy) {
+      case 'reject':
+        this.sendLogout();
+        this.socket?.destroy();
+        break;
+      case 'resend':
+        // Request retransmission from expected seq num up to received
+        this.send(new Map<number, string>([
+          [35, '2'],         // ResendRequest
+          [7, String(this.inSeqNum)],  // BeginSeqNo
+          [16, '0'],         // EndSeqNo (0 = up to current)
+        ]));
+        break;
+      case 'reset':
+        // Silently accept the gap and continue from received seq num
+        this.inSeqNum = receivedSeqNum;
+        break;
     }
   }
 
@@ -179,6 +262,7 @@ export class Session extends EventEmitter {
       case 'A': // Logon
         if (this.status === 'logon_sent') {
           // Client mode: received Logon response from server
+          this.reconnectAttempts = 0; // successful connect resets counter
           this.status = 'active';
           this.emit('status', this.status);
           this.startHeartbeat();
@@ -199,6 +283,14 @@ export class Session extends EventEmitter {
             [112, msg.get(112) ?? ''],
           ]),
         );
+        break;
+      case '2': // ResendRequest — acknowledge (SequenceReset gap-fill)
+        // Send a SequenceReset gap-fill covering the requested range
+        this.send(new Map<number, string>([
+          [35, '4'],
+          [123, 'Y'],                         // GapFillFlag
+          [36, String(this.outSeqNum)],        // NewSeqNo
+        ]));
         break;
       case '5': // Logout
         if (this.status === 'logout_sent') {
