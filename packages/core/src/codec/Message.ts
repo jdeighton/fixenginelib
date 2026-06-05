@@ -1,15 +1,18 @@
 import { ParseError } from './errors.js';
 import { computeChecksum } from './checksum.js';
 import type { ValidationIssue } from '../validation/ValidationError.js';
+import type { GroupDef } from '../dictionary/parseXml.js';
 
 export const SOH = '\x01';
 
 export interface IDataDictionary {
   getFieldName(tag: number): string | undefined;
+  getGroupDef?(noXTag: number, msgType?: string): GroupDef | undefined;
 }
 
 export class Message {
   private readonly _tags: Map<number, string>;
+  private readonly _groups: Map<number, Record<number, string>[]>;
   readonly raw: string;
   readonly timestamp: Date;
   readonly direction: 'IN' | 'OUT';
@@ -19,6 +22,7 @@ export class Message {
 
   private constructor(
     tags: Map<number, string>,
+    groups: Map<number, Record<number, string>[]>,
     raw: string,
     timestamp: Date,
     direction: 'IN' | 'OUT',
@@ -27,6 +31,7 @@ export class Message {
     validationErrors: ValidationIssue[] = [],
   ) {
     this._tags = tags;
+    this._groups = groups;
     this.raw = raw;
     this.timestamp = timestamp;
     this.direction = direction;
@@ -48,6 +53,7 @@ export class Message {
   withValidationErrors(errors: ValidationIssue[]): Message {
     return new Message(
       this._tags,
+      this._groups,
       this.raw,
       this.timestamp,
       this.direction,
@@ -62,6 +68,10 @@ export class Message {
     return this._tags;
   }
 
+  groups(): ReadonlyMap<number, Record<number, string>[]> {
+    return this._groups;
+  }
+
   static parse(
     raw: string,
     opts: {
@@ -73,17 +83,60 @@ export class Message {
   ): Message {
     if (!raw) throw new ParseError('Empty message');
 
-    const fields = raw.split(SOH).filter(Boolean);
+    const rawFields = raw.split(SOH).filter(Boolean);
     const tags = new Map<number, string>();
+    const groups = new Map<number, Record<number, string>[]>();
+    const dict = opts.dictionary;
 
-    for (const field of fields) {
+    // Pre-scan for MsgType (tag 35) so group resolution is message-type-aware
+    let msgType: string | undefined;
+    for (const field of rawFields) {
+      const eqIdx = field.indexOf('=');
+      if (eqIdx !== -1 && Number(field.slice(0, eqIdx)) === 35) {
+        msgType = field.slice(eqIdx + 1);
+        break;
+      }
+    }
+
+    let i = 0;
+    while (i < rawFields.length) {
+      const field = rawFields[i];
       const eqIdx = field.indexOf('=');
       if (eqIdx === -1) throw new ParseError(`Invalid field (no '='): "${field}"`);
       const tagStr = field.slice(0, eqIdx);
       const tagNum = Number(tagStr);
       if (!Number.isInteger(tagNum) || tagNum <= 0)
         throw new ParseError(`Invalid tag number: "${tagStr}"`);
-      tags.set(tagNum, field.slice(eqIdx + 1));
+      const value = field.slice(eqIdx + 1);
+
+      const groupDef = dict?.getGroupDef?.(tagNum, msgType);
+      if (groupDef) {
+        tags.set(tagNum, value);
+        const count = Number(value);
+        const instances: Record<number, string>[] = [];
+        i++;
+        while (i < rawFields.length) {
+          const gField = rawFields[i];
+          const gEq = gField.indexOf('=');
+          if (gEq === -1) break;
+          const gTag = Number(gField.slice(0, gEq));
+          const gVal = gField.slice(gEq + 1);
+          if (gTag === groupDef.delimiterTag) {
+            if (instances.length >= count) break;
+            instances.push({});
+          }
+          if (groupDef.memberTags.has(gTag)) {
+            if (instances.length > 0) instances[instances.length - 1][gTag] = gVal;
+            i++;
+          } else {
+            break;
+          }
+        }
+        groups.set(tagNum, instances);
+      } else {
+        tags.set(tagNum, value);
+        i++;
+      }
     }
 
     if (!tags.has(8)) throw new ParseError('Missing BeginString (tag 8)');
@@ -102,6 +155,7 @@ export class Message {
 
     return new Message(
       tags,
+      groups,
       raw,
       opts.timestamp ?? new Date(),
       opts.direction,

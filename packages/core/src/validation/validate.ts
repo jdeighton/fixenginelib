@@ -27,6 +27,7 @@ export function collectIssues(
   tags: ReadonlyMap<number, string>,
   msgType: string,
   dict: DataDictionary,
+  groups?: ReadonlyMap<number, Record<number, string>[]>,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
@@ -61,6 +62,21 @@ export function collectIssues(
     }
   }
 
+  // Group count check
+  if (groups) {
+    for (const [noXTag, instances] of groups) {
+      const declared = parseInt(tags.get(noXTag) ?? '', 10);
+      if (!isNaN(declared) && declared !== instances.length) {
+        issues.push({
+          tag: noXTag,
+          fieldName: dict.getFieldName(noXTag) ?? String(noXTag),
+          reason: 'group_count_mismatch',
+          value: String(declared),
+        });
+      }
+    }
+  }
+
   return issues;
 }
 
@@ -71,7 +87,8 @@ export function validateOutbound(
   tags: ReadonlyMap<number, string>,
   msgType: string,
   dict: DataDictionary,
+  groups?: ReadonlyMap<number, Record<number, string>[]>,
 ): void {
-  const issues = collectIssues(tags, msgType, dict);
+  const issues = collectIssues(tags, msgType, dict, groups);
   if (issues.length > 0) throw new ValidationError(issues);
 }

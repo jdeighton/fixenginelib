@@ -106,6 +106,26 @@ describe('validateOutbound', () => {
   });
 });
 
+describe('collectIssues — group count', () => {
+  it('emits group_count_mismatch when declared count differs from parsed instances', () => {
+    const tags = new Map<number, string>([[35, 'W'], [268, '3']]);
+    const groups = new Map<number, Record<number, string>[]>([
+      [268, [{ 269: '0' }, { 269: '1' }]], // declared 3, got 2
+    ]);
+    const issues = collectIssues(tags, 'W', dict, groups);
+    expect(issues.some((i) => i.tag === 268 && i.reason === 'group_count_mismatch')).toBe(true);
+  });
+
+  it('emits no group_count_mismatch when declared count matches parsed instances', () => {
+    const tags = new Map<number, string>([[35, 'W'], [268, '2']]);
+    const groups = new Map<number, Record<number, string>[]>([
+      [268, [{ 269: '0' }, { 269: '1' }]],
+    ]);
+    const issues = collectIssues(tags, 'W', dict, groups);
+    expect(issues.some((i) => i.reason === 'group_count_mismatch')).toBe(false);
+  });
+});
+
 describe('Message.withValidationErrors (inbound path)', () => {
   it('delivers message with validationErrors populated but message still accessible', () => {
     const fields = new Map([[35, 'D'], [49, 'SENDER'], [56, 'TARGET']]);

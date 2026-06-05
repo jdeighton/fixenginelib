@@ -14,19 +14,28 @@ export interface MessageDef {
   requiredTags: number[];
 }
 
+export interface GroupDef {
+  delimiterTag: number;
+  memberTags: Set<number>;
+}
+
 export interface ParsedDictionary {
   byTag: Map<number, FieldDef>;
   byName: Map<string, number>;
   messages: Map<string, MessageDef>;
+  groups: Map<number, GroupDef>;
+  messageGroups: Map<string, Map<number, GroupDef>>;
 }
 
 interface XmlValue { '@_enum': string; '@_description': string }
 interface XmlField { '@_number': string; '@_name': string; '@_type': string; value?: XmlValue | XmlValue[] }
 interface XmlMsgField { '@_name': string; '@_required': string }
-interface XmlMessage { '@_name': string; '@_msgtype': string; '@_msgcat': string; field?: XmlMsgField | XmlMsgField[] }
+interface XmlMessage { '@_name': string; '@_msgtype': string; '@_msgcat': string; field?: XmlMsgField | XmlMsgField[]; component?: XmlMsgField | XmlMsgField[] }
+interface XmlGroup { '@_name': string; field?: XmlMsgField | XmlMsgField[] }
+interface XmlComponent { '@_name': string; group?: XmlGroup | XmlGroup[] }
 
 export function parseDictionaryXml(xml: string): ParsedDictionary {
-  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', isArray: (name) => ['field', 'value', 'message', 'group'].includes(name) });
+  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', isArray: (name) => ['field', 'value', 'message', 'group', 'component'].includes(name) });
   const doc = parser.parse(xml);
   const root = doc.fix;
 
@@ -66,5 +75,61 @@ export function parseDictionaryXml(xml: string): ParsedDictionary {
     messages.set(msgType, { name: m['@_name'], msgType, category, requiredTags });
   }
 
-  return { byTag, byName, messages };
+  const parseGroup = (g: XmlGroup): [number, GroupDef] | undefined => {
+    const noXTag = byName.get(g['@_name']);
+    if (noXTag === undefined) return undefined;
+    const memberFields: XmlMsgField[] = g.field ? (Array.isArray(g.field) ? g.field : [g.field]) : [];
+    const memberTags = new Set(memberFields.map((f) => byName.get(f['@_name'])).filter((t): t is number => t !== undefined));
+    const delimiterTag = memberFields.length > 0 ? byName.get(memberFields[0]['@_name']) : undefined;
+    if (delimiterTag === undefined) return undefined;
+    return [noXTag, { delimiterTag, memberTags }];
+  };
+
+  // Per-component group map (used to resolve message → component → groups)
+  const compGroups = new Map<string, Map<number, GroupDef>>();
+  for (const comp of (root.components?.component ?? []) as XmlComponent[]) {
+    const xmlGroups: XmlGroup[] = comp.group ? (Array.isArray(comp.group) ? comp.group : [comp.group]) : [];
+    if (xmlGroups.length === 0) continue;
+    const compMap = new Map<number, GroupDef>();
+    for (const g of xmlGroups) {
+      const parsed = parseGroup(g);
+      if (parsed) compMap.set(parsed[0], parsed[1]);
+    }
+    if (compMap.size > 0) compGroups.set(comp['@_name'], compMap);
+  }
+
+  // Flat fallback map: first definition wins, header groups first
+  const groups = new Map<number, GroupDef>();
+  if (root.header?.group) {
+    const headerGroups: XmlGroup[] = Array.isArray(root.header.group) ? root.header.group : [root.header.group];
+    for (const g of headerGroups) {
+      const parsed = parseGroup(g);
+      if (parsed && !groups.has(parsed[0])) groups.set(parsed[0], parsed[1]);
+    }
+  }
+  for (const [, compMap] of compGroups) {
+    for (const [noXTag, groupDef] of compMap) {
+      if (!groups.has(noXTag)) groups.set(noXTag, groupDef);
+    }
+  }
+
+  // Per-message group map: resolve component refs to their group defs
+  const messageGroups = new Map<string, Map<number, GroupDef>>();
+  for (const m of (root.messages?.message ?? []) as XmlMessage[]) {
+    const msgType = m['@_msgtype'];
+    const compRefs: XmlMsgField[] = m.component ? (Array.isArray(m.component) ? m.component : [m.component]) : [];
+    if (compRefs.length === 0) continue;
+    const msgMap = new Map<number, GroupDef>();
+    for (const ref of compRefs) {
+      const compMap = compGroups.get(ref['@_name']);
+      if (compMap) {
+        for (const [noXTag, groupDef] of compMap) {
+          if (!msgMap.has(noXTag)) msgMap.set(noXTag, groupDef);
+        }
+      }
+    }
+    if (msgMap.size > 0) messageGroups.set(msgType, msgMap);
+  }
+
+  return { byTag, byName, messages, groups, messageGroups };
 }

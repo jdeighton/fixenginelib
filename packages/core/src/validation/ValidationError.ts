@@ -1,4 +1,4 @@
-export type ValidationReason = 'missing_required' | 'invalid_type' | 'invalid_enum_value';
+export type ValidationReason = 'missing_required' | 'invalid_type' | 'invalid_enum_value' | 'group_count_mismatch';
 
 export interface ValidationIssue {
   tag: number;

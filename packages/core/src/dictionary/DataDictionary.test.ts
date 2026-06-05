@@ -67,6 +67,34 @@ describe('DataDictionary.forVersion("FIX.4.4")', () => {
   it('resolves tag 35 to MsgType', () => {
     expect(dict.getFieldName(35)).toBe('MsgType');
   });
+
+  it('getGroupDef(268) returns NoMDEntries group with MDEntryType (269) as delimiter', () => {
+    const def = dict.getGroupDef(268);
+    expect(def).toBeDefined();
+    expect(def!.delimiterTag).toBe(269);
+    expect(def!.memberTags.has(269)).toBe(true);
+  });
+
+  it('getGroupDef returns undefined for unknown tag', () => {
+    expect(dict.getGroupDef(99999)).toBeUndefined();
+  });
+
+  it('getGroupDef(268, "X") returns MDUpdateAction (279) as delimiter for MarketDataIncrementalRefresh', () => {
+    const def = dict.getGroupDef(268, 'X');
+    expect(def?.delimiterTag).toBe(279);
+  });
+
+  it('getGroupDef(268, "W") returns MDEntryType (269) as delimiter for MarketDataSnapshotFullRefresh', () => {
+    expect(dict.getGroupDef(268, 'W')?.delimiterTag).toBe(269);
+  });
+
+  it('getGroupDef(268) with no msgType falls back and returns a definition', () => {
+    expect(dict.getGroupDef(268)).toBeDefined();
+  });
+
+  it('getGroupDef(268, "UNKNOWN") falls back to flat definition rather than returning undefined', () => {
+    expect(dict.getGroupDef(268, 'UNKNOWN')).toBeDefined();
+  });
 });
 
 describe('DataDictionary.fromFile', () => {

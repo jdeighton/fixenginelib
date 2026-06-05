@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 import { parseDictionaryXml } from './parseXml.js';
-import type { ParsedDictionary } from './parseXml.js';
+import type { ParsedDictionary, GroupDef } from './parseXml.js';
+
+export type { GroupDef };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -32,6 +34,14 @@ export class DataDictionary {
 
   getRequiredFields(msgType: string): number[] {
     return this._data.messages.get(msgType)?.requiredTags ?? [];
+  }
+
+  getGroupDef(noXTag: number, msgType?: string): GroupDef | undefined {
+    if (msgType !== undefined) {
+      const specific = this._data.messageGroups.get(msgType)?.get(noXTag);
+      if (specific !== undefined) return specific;
+    }
+    return this._data.groups.get(noXTag);
   }
 
   /** Returns the valid enum values for a field, or undefined if the field has no restricted value set. */
